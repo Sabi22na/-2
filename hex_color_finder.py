@@ -1,102 +1,115 @@
 import re
-from pathlib import Path
-import argparse
-import sys
+import requests
+from urllib.parse import urlparse
 
-# Компилируем регулярное выражение один раз для эффективности
-HEX_COLOR_PATTERN = re.compile(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b')
+# Предкомпилированное регулярное выражение
+HEX_COLOR_RE = re.compile(r'#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})\b')
 
+def is_valid_hex_color(value: str) -> bool:
+    """Проверяет, является ли строка корректным HEX-цветом."""
+    if not isinstance(value, str):
+        return False
+    stripped = value.strip()
+    return bool(re.fullmatch(r'#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})', stripped))
 
-def find_hex_colors_in_text(text: str) -> list[str]:
-    """
-    Ищет все HEX-цвета в переданном тексте.
-
-    Args:
-        text (str): входной текст (строка).
-
-    Returns:
-        list[str]: список найденных HEX-цветов.
-    """
-    return HEX_COLOR_PATTERN.findall(text)
-
-
-def find_hex_colors_from_user_input() -> list[str]:
-    """Получает строку от пользователя и ищет в ней HEX-цвета."""
-    user_input = input("Введите текст для поиска HEX-цветов: ")
-    return find_hex_colors_in_text(user_input)
+def find_hex_colors_in_text(text: str) -> list:
+    """Находит все HEX-цвета в тексте."""
+    if not isinstance(text, str):
+        return []
+    matches = HEX_COLOR_RE.findall(text)
+    return [f'#{match}' for match in matches]
 
 
-def find_hex_colors_from_url(url: str) -> list[str]:
-    import requests  # локальный импорт
+def find_hex_colors_from_url(url: str) -> list:
+    """Загружает веб-страницу и ищет HEX-цвета."""
+    parsed = urlparse(url)
+    if not parsed.scheme:
+        url = 'https://' + url
+
     response = requests.get(url, timeout=10)
     response.raise_for_status()
     return find_hex_colors_in_text(response.text)
 
 
-def find_hex_colors_from_file(file_path: str) -> list[str]:
-    """Читает файл и ищет HEX-цвета."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Файл не найден: {file_path}")
-    content = path.read_text(encoding='utf-8')
+def find_hex_colors_in_file(filepath: str) -> list:
+    """
+    Читает локальный файл и ищет в нём HEX-цвета.
+
+    Args:
+        filepath (str): Путь к файлу
+
+    Returns:
+        list: Список найденных HEX-цветов
+
+    Raises:
+        FileNotFoundError, PermissionError, UnicodeDecodeError — передаются выше
+    """
+    with open(filepath, 'r', encoding='utf-8') as f:
+        content = f.read()
     return find_hex_colors_in_text(content)
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Поиск синтаксически корректных HEX-цветов в тексте, файле или веб-странице."
-    )
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument(
-        "-t", "--text",
-        metavar="TEXT",
-        help="Текст для поиска HEX-цветов (в кавычках, если с пробелами)."
-    )
-    group.add_argument(
-        "-f", "--file",
-        metavar="FILE",
-        help="Путь к локальному файлу для анализа."
-    )
-    group.add_argument(
-        "-u", "--url",
-        metavar="URL",
-        help="URL веб-страницы для анализа."
-    )
-    group.add_argument(
-        "-i", "--interactive",
-        action="store_true",
-        help="Интерактивный ввод текста от пользователя."
-    )
-
-    args = parser.parse_args()
+    print("1. Проверить отдельный HEX-цвет (ввод с клавиатуры)")
+    print("2. Найти HEX-цвета на веб-странице по URL")
+    print("3. Найти HEX-цвета в локальном файле")
 
     try:
-        if args.text is not None:
-            colors = find_hex_colors_in_text(args.text)
-        elif args.file is not None:
-            colors = find_hex_colors_from_file(args.file)
-        elif args.url is not None:
-            colors = find_hex_colors_from_url(args.url)
-        elif args.interactive:
-            colors = find_hex_colors_from_user_input()
-        else:
-            parser.print_help()
-            sys.exit(1)
+        choice = input("\nВыберите режим (1/2/3): ").strip()
 
-        # Вывод результата
-        if colors:
-            print("Найдены HEX-цвета:")
-            for color in colors:
-                print(color)
-        else:
-            print("HEX-цвета не найдены.")
+        if choice == '1':
+            user_input = input("Введите цвет (например, #FF5733): ").strip()
+            if is_valid_hex_color(user_input):
+                print(f"'{user_input}' — корректный HEX-цвет")
+            else:
+                print(f"'{user_input}' — НЕ является корректным HEX-цветом")
 
-    except FileNotFoundError as e:
-        print(f"Ошибка: {e}", file=sys.stderr)
-        sys.exit(1)
+        elif choice == '2':
+            url = input("Введите URL (например, example.com): ").strip()
+            if not url:
+                print("URL не может быть пустым")
+                return
+            print(f"Загрузка страницы: {url}...")
+            colors = find_hex_colors_from_url(url)
+            _print_colors(colors)
+
+        elif choice == '3':
+            filepath = input("Введите путь к файлу: ").strip()
+            if not filepath:
+                print("Путь не может быть пустым")
+                return
+            print(f"Чтение файла: {filepath}...")
+            colors = find_hex_colors_in_file(filepath)
+            _print_colors(colors)
+
+        else:
+            print("Неверный выбор. Используйте 1, 2 или 3.")
+
+    except FileNotFoundError:
+        print("Файл не найден. Проверьте путь.")
+    except PermissionError:
+        print("Нет прав на чтение файла.")
+    except UnicodeDecodeError:
+        print("Файл содержит недекодируемые символы (попробуйте другой формат).")
+    except requests.RequestException as e:
+        print(f"Ошибка при работе с URL: {e}")
+    except KeyboardInterrupt:
+        print("\n\nПрограмма прервана пользователем.")
     except Exception as e:
-        print(f"Ошибка: {e}", file=sys.stderr)
-        sys.exit(1)
+        print(f"Неожиданная ошибка: {e}")
+
+
+def _print_colors(colors: list):
+    """Вспомогательная функция для вывода найденных цветов."""
+    if colors:
+        unique_colors = list(dict.fromkeys(colors))[:15]  # убрать дубли, макс. 15
+        print(f"\nНайдено {len(colors)} уникальных цветов")
+        for color in unique_colors:
+            print(f"  {color}")
+        if len(colors) > 15:
+            print(f"  ... и ещё {len(colors) - 15} цветов")
+    else:
+        print("На странице/в файле не найдено корректных HEX-цветов.")
 
 
 if __name__ == "__main__":
